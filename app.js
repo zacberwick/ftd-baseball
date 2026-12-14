@@ -2,7 +2,7 @@ const POS = ['','P','C','1B','2B','3B','SS','LF','CF','RF','DH'];
 const BATS = ['','Right','Left','Switch'], THROWS = ['','Right','Left'];
 const app = document.getElementById('app');
 const cache = {};
-const load = n => cache[n] || (cache[n] = fetch(`data/${n}.json`).then(r => { if (!r.ok) throw new Error(n); return r.json(); }));
+const load = n => cache[n] || (cache[n] = fetch(`${n}.json`).then(r => { if (!r.ok) throw new Error(n); return r.json(); }));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let C;
 // black or white, whichever reads better on the team colour
