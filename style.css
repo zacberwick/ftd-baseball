@@ -25,3 +25,6 @@ tbody tr:nth-child(even){background:#faf9f6}
 .muted{color:#6b6f78}
 .wrap td:last-child{white-space:normal}
 .leagues{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(430px,100%),1fr));gap:0 24px;align-items:start}
+tfoot td{font-weight:700;background:#e9e5da}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px}
+.logo{width:24px;height:24px;object-fit:contain;vertical-align:middle;margin-right:8px}

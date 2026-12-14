@@ -39,17 +39,48 @@ function honors(list) {
   return Object.keys(groups).sort((a, b) => rank(a) - rank(b)).map(n =>
     [[esc(n), n], groups[n].length, [[...new Set(groups[n])].join(', '), groups[n][0]]]);
 }
+// logo image files sit next to the site; a team without one just shows its name
+const logo = id => C.teams[id] && C.teams[id][6] ? `<img class="logo" src="${esc(encodeURIComponent(C.teams[id][6]))}" alt="" onerror="this.remove()">` : '';
 const pl = (id, name, hof) => `<a href="#/player/${id}">${esc(name)}</a>${hof ? ' ★' : ''}`;
 const inn = o => `${Math.floor(o / 3)}.${o % 3}`;
 const pct = (w, l) => w + l ? (w / (w + l)).toFixed(3).replace(/^0/, '') : '—';
 
-// columns: [heading, leftAligned]; rows: [[html, sortValue?]]
-function table(cols, rows) {
+const rate = (n, d) => d ? (n / d).toFixed(3).replace(/^0/, '') : '—';
+// batting rows: year, team, g, pa, ab, r, h, 2b, 3b, hr, rbi, sb, cs, bb, so, hbp, sf, war
+function batting(list) {
+  const stats = ([g, pa, ab, r, h, d, t, hr, rbi, sb, cs, bb, k, hp, sf, war]) => {
+    const on = ab + bb + hp + sf, tb = h + d + 2 * t + 3 * hr;
+    const ops = on && ab ? (h + bb + hp) / on + tb / ab : null;
+    return [g, pa, ab, r, h, d, t, hr, rbi, sb, cs, bb, k, rate(h, ab), rate(h + bb + hp, on), rate(tb, ab), ops === null ? '—' : rate(ops, 1), war.toFixed(1)];
+  };
+  const totals = list.reduce((sum, row) => row.slice(2).map((v, i) => v + (sum[i] || 0)), []);
+  return table(['Year', 'Tm', 'G', 'PA', 'AB', 'R', 'H', '2B', '3B', 'HR', 'RBI', 'SB', 'CS', 'BB', 'SO', 'AVG', 'OBP', 'SLG', 'OPS', 'WAR'].map(h => [h, h === 'Tm']),
+    list.map(([y, t, ...v]) => [y, teamThen(t, y), ...stats(v)]), ['Career', '', ...stats(totals)]);
+}
+const dec = v => v === null ? '—' : v.toFixed(2);
+// pitching rows: year, team, g, gs, w, l, sv, cg, sho, outs, h, r, er, hr, bb, so, hbp, war
+function pitching(list) {
+  const stats = ([g, gs, w, l, s, cg, sho, outs, h, r, er, hr, bb, k, hp, war]) => [w, l, dec(outs ? er * 27 / outs : null), g, gs, cg, sho, s,
+    inn(outs), h, r, er, hr, bb, k, hp, dec(outs ? (bb + h) * 3 / outs : null), dec(outs ? k * 27 / outs : null), war.toFixed(1)];
+  const totals = list.reduce((sum, row) => row.slice(2).map((v, i) => v + (sum[i] || 0)), []);
+  return table(['Year', 'Tm', 'W', 'L', 'ERA', 'G', 'GS', 'CG', 'SHO', 'SV', 'IP', 'H', 'R', 'ER', 'HR', 'BB', 'SO', 'HBP', 'WHIP', 'K/9', 'WAR'].map(h => [h, h === 'Tm']),
+    list.map(([y, t, ...v]) => [y, teamThen(t, y), ...stats(v)]), ['Career', '', ...stats(totals)]);
+}
+const PSTAT = {war:['WAR', 'WAR'], w:['Wins', 'W'], era:['Earned run average', 'ERA'], k:['Strikeouts', 'SO'], s:['Saves', 'SV'], outs:['Innings pitched', 'IP'],
+  whip:['WHIP', 'WHIP'], k9:['Strikeouts per 9', 'K/9'], sho:['Shutouts', 'SHO'], cg:['Complete games', 'CG']};
+const pValue = (k, v) => ['era', 'whip', 'k9'].includes(k) ? v.toFixed(2) : k === 'war' ? v.toFixed(1) : k === 'outs' ? inn(v) : v;
+const leaderTabs = on => `<p class="chips">${[['leaders', 'Batting'], ['pitching', 'Pitching']].map(([p, label]) => p === on ? `<b>${label}</b>` : `<a href="#/${p}">${label}</a>`).join('')}</p>`;
+const STAT = {war:'WAR', avg:'Batting average', obp:'On-base percentage', slg:'Slugging', ops:'OPS', hr:'Home runs', rbi:'RBI', r:'Runs', h:'Hits', sb:'Stolen bases', bb:'Walks'};
+const statValue = (k, v) => ['avg', 'obp', 'slg', 'ops'].includes(k) ? rate(v, 1) : k === 'war' ? v.toFixed(1) : v;
+
+// columns: [heading, leftAligned]; rows: [[html, sortValue?]]; foot: a totals row that does not sort
+function table(cols, rows, foot) {
   return `<div class="scroll"><table class="sortable"><thead><tr>${cols.map(c => `<th class="${c[1] ? 'l' : ''}">${c[0]}</th>`).join('')}</tr></thead><tbody>${
     rows.map(r => `<tr>${r.map((v, i) => {
       const [h, s] = Array.isArray(v) ? v : [v, v];
       return `<td class="${cols[i][1] ? 'l' : ''}" data-s="${esc(s)}">${h}</td>`;
-    }).join('')}</tr>`).join('')}</tbody></table></div>`;
+    }).join('')}</tr>`).join('')}</tbody>${
+    foot ? `<tfoot><tr>${foot.map((v, i) => `<td class="${cols[i][1] ? 'l' : ''}">${v}</td>`).join('')}</tr></tfoot>` : ''}</table></div>`;
 }
 app.addEventListener('click', e => {
   const th = e.target.closest('.sortable th');
@@ -70,7 +101,7 @@ const byLeague = groups => `<div class="leagues">${Object.entries(groups).map(([
 const standings = () => byLeague(C.standings.reduce((out, d) => {
   (out[d.league] = out[d.league] || []).push(`<section><h3>${esc(d.div)}</h3>${
   table([['Team', 1], ['W'], ['L'], ['Pct'], ['GB'], ['Strk']], d.rows.map(([id, w, l, gb, st]) =>
-    [[teamLink(id), teamName(id)], w, l, pct(w, l), [gb ? gb : '—', gb], [st ? (st > 0 ? 'W' : 'L') + Math.abs(st) : '—', st]]))}</section>`);
+    [[logo(id) + teamLink(id), teamName(id)], w, l, pct(w, l), [gb ? gb : '—', gb], [st ? (st > 0 ? 'W' : 'L') + Math.abs(st) : '—', st]]))}</section>`);
   return out;
 }, {}));
 
@@ -111,7 +142,11 @@ const pages = {
        tc ? ((po + a) / tc).toFixed(3).replace(/^0/, '') : '—', pos === 2 ? pb : '—', pos === 2 ? sba : '—', pos === 2 ? rto : '—']);
     return `<h1>${esc(p.n)}${p.hof ? ' ★' : ''}</h1>${p.nick ? `<p class="muted">“${esc(p.nick)}”</p>` : ''}${p.hof ? '<p><b>Hall of Fame</b></p>' : ''}${
       facts.filter(Boolean).map(x => `<div>${x}</div>`).join('')}${
-      honors(p.a).length ? '<h2>Awards and honors</h2>' + table([['Award', 1], ['Times'], ['Years', 1]], honors(p.a)).replace('<table class="sortable">', '<table class="sortable wrap">') : ''}<h2>Fielding</h2>${rows.length ? table(
+      honors(p.a).length ? '<h2>Awards and honors</h2>' + table([['Award', 1], ['Times'], ['Years', 1]], honors(p.a)).replace('<table class="sortable">', '<table class="sortable wrap">') : ''}${(() => {
+      const hit = (p.bat.length ? '<h2>Batting</h2>' + batting(p.bat) : '') + (p.batp.length ? '<h2>Postseason batting</h2>' + batting(p.batp) : '');
+      const arm = (p.pit.length ? '<h2>Pitching</h2>' + pitching(p.pit) : '') + (p.pitp.length ? '<h2>Postseason pitching</h2>' + pitching(p.pitp) : '');
+      return p.pos === 1 ? arm + hit : hit + arm;
+    })()}<h2>Fielding</h2>${rows.length ? table(
       [['Year'], ['Tm', 1], ['Pos', 1], ['G'], ['GS'], ['Inn'], ['TC'], ['PO'], ['A'], ['E'], ['DP'], ['Fld%'], ['PB'], ['SB'], ['CS']], rows)
       : '<p class="muted">No major-league appearances yet.</p>'}`;
   },
@@ -157,6 +192,22 @@ const pages = {
       return list.length ? `<h2>${title}</h2>${table(cols, rows(list))}` : '';
     };
     return `<h1>${y} Awards</h1>${yearPicker('awards', years, y)}${block('Major awards', [5, 4, 6, 13, 15])}${block('Gold Glove', [7])}${block('Silver Slugger', [11])}${block('All-Stars', [9])}`;
+  },
+  leaders: async which => {
+    const all = await load('leaders'), years = Object.keys(all.years).sort((a, b) => b - a);
+    const y = all.years[which] ? which : 'career', data = y === 'career' ? all.career : all.years[y];
+    const note = y === 'career' ? 'Rate stats need 3,000 plate appearances.' : 'Rate stats need 3.1 plate appearances per scheduled game.';
+    return `<h1>${y === 'career' ? 'Career' : y} Batting Leaders</h1>${leaderTabs('leaders')}${yearPicker('leaders', ['career', ...years], y)}<p class="muted">Regular season, both leagues combined. ${note}</p><div class="cards">${
+      Object.keys(STAT).map(k => `<section><h3>${STAT[k]}</h3>${table([['#'], ['Player', 1], [k === 'war' ? 'WAR' : k.toUpperCase()]],
+        data[k].map(([id, n, v], i) => [i + 1, [pl(id, n), n], [statValue(k, v), v]]))}</section>`).join('')}</div>`;
+  },
+  pitching: async which => {
+    const all = await load('pleaders'), years = Object.keys(all.years).sort((a, b) => b - a);
+    const y = all.years[which] ? which : 'career', data = y === 'career' ? all.career : all.years[y];
+    const note = y === 'career' ? 'Rate stats need 1,500 innings.' : 'Rate stats need one inning per scheduled game.';
+    return `<h1>${y === 'career' ? 'Career' : y} Pitching Leaders</h1>${leaderTabs('pitching')}${yearPicker('pitching', ['career', ...years], y)}<p class="muted">Regular season, both leagues combined. ${note}</p><div class="cards">${
+      Object.keys(PSTAT).map(k => `<section><h3>${PSTAT[k][0]}</h3>${table([['#'], ['Player', 1], [PSTAT[k][1]]],
+        data[k].map(([id, n, v], i) => [i + 1, [pl(id, n), n], [pValue(k, v), v]]))}</section>`).join('')}</div>`;
   },
   drafts: async year => {
     const d = await load('drafts'), years = Object.keys(d).sort((a, b) => b - a);
