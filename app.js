@@ -1,8 +1,12 @@
 const POS = ['','P','C','1B','2B','3B','SS','LF','CF','RF','DH'];
 const BATS = ['','Right','Left','Switch'], THROWS = ['','Right','Left'];
+const AWARD = {4:'Pitcher of the Year', 5:'Most Valuable Player', 6:'Rookie of the Year', 7:'Gold Glove', 9:'All-Star', 11:'Silver Slugger',
+  13:'Reliever of the Year', 14:'World Series champion', 15:'Postseason series MVP', 1:'Pitcher of the Month', 2:'Batter of the Month', 3:'Rookie of the Month', 0:'Player of the Week'};
+// for series MVPs the position field is the round: 0 = World Series, 1 = League Championship Series
+const awardName = (id, pos) => id === 15 && pos < 2 ? ['World Series MVP', 'League Championship Series MVP'][pos] : AWARD[id];
 const app = document.getElementById('app');
 const cache = {};
-const load = n => cache[n] || (cache[n] = fetch(`data/${n}.json`).then(r => { if (!r.ok) throw new Error(n); return r.json(); }));
+const load = n => cache[n] || (cache[n] = fetch(`${n}.json`).then(r => { if (!r.ok) throw new Error(n); return r.json(); }));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let C;
 // black or white, whichever reads better on the team colour
@@ -16,6 +20,25 @@ const teamLink = (id, short) => {
   const label = esc(short ? t[1] : t[0]);
   return C.orgs.includes(Number(target)) ? `<a href="#/team/${target}">${label}</a>` : label;
 };
+const teamThen = (id, year) => {
+  const old = C.oldnames[`${id}-${year}`];
+  if (!old) return [teamLink(id, true), teamName(id)];
+  return [C.orgs.includes(id) ? `<a href="#/team/${id}" title="${esc(old[1])}">${esc(old[0])}</a>` : esc(old[0]), old[1]];
+};
+const post = (made, won) => won ? '🏆 Champions' : made ? 'Playoffs' : '';
+const yearPicker = (page, years, y) => `<p><select onchange="location.hash='#/${page}/'+this.value" aria-label="Year">${
+  years.map(v => `<option ${v === y ? 'selected' : ''}>${v}</option>`).join('')}</select></p>`;
+function honors(list) {
+  const groups = {};
+  list.forEach(([id, year, finish, pos]) => {
+    if ([4, 5, 6, 13].includes(id) && finish !== 1) return;
+    (groups[awardName(id, pos)] = groups[awardName(id, pos)] || []).push(year);
+  });
+  const order = Object.values(AWARD);
+  const rank = n => { const i = order.indexOf(n); return i < 0 ? order.indexOf(AWARD[15]) : i; };
+  return Object.keys(groups).sort((a, b) => rank(a) - rank(b)).map(n =>
+    [[esc(n), n], groups[n].length, [[...new Set(groups[n])].join(', '), groups[n][0]]]);
+}
 const pl = (id, name, hof) => `<a href="#/player/${id}">${esc(name)}</a>${hof ? ' ★' : ''}`;
 const inn = o => `${Math.floor(o / 3)}.${o % 3}`;
 const pct = (w, l) => w + l ? (w / (w + l)).toFixed(3).replace(/^0/, '') : '—';
@@ -41,9 +64,15 @@ app.addEventListener('click', e => {
   }).forEach(r => body.appendChild(r));
 });
 
-const standings = () => `<div class="grid">${C.standings.map(d => `<section><h3>${esc(d.league)} · ${esc(d.div)}</h3>${
+// one column per league, divisions stacked inside it
+const byLeague = groups => `<div class="leagues">${Object.entries(groups).map(([name, sections]) =>
+  `<div><h2>${esc(name)}</h2>${sections.join('')}</div>`).join('')}</div>`;
+const standings = () => byLeague(C.standings.reduce((out, d) => {
+  (out[d.league] = out[d.league] || []).push(`<section><h3>${esc(d.div)}</h3>${
   table([['Team', 1], ['W'], ['L'], ['Pct'], ['GB'], ['Strk']], d.rows.map(([id, w, l, gb, st]) =>
-    [[teamLink(id), teamName(id)], w, l, pct(w, l), [gb ? gb : '—', gb], [st ? (st > 0 ? 'W' : 'L') + Math.abs(st) : '—', st]]))}</section>`).join('')}</div>`;
+    [[teamLink(id), teamName(id)], w, l, pct(w, l), [gb ? gb : '—', gb], [st ? (st > 0 ? 'W' : 'L') + Math.abs(st) : '—', st]]))}</section>`);
+  return out;
+}, {}));
 
 const teamChips = () => `<div class="chips">${C.orgs.map(id => [id, C.teams[id]]).sort((a, b) => a[1][0].localeCompare(b[1][0])).map(([id, t]) =>
   `<a class="chip" style="background:${esc(t[4])};color:${ink(t[4])}" href="#/team/${id}">${esc(t[0])}</a>`).join('')}</div>`;
@@ -52,7 +81,7 @@ const playerList = list => table([['Player', 1], ['Pos'], ['From'], ['To'], ['St
   [[pl(p[0], p[1], p[5]), p[1]], POS[p[2]] || '', p[3] || '—', p[4] || '—', p[6] ? 'Active' : 'Retired']));
 
 const pages = {
-  '': async () => `<h1>${esc(C.league)} · ${C.season}</h1><p class="muted">League date: ${esc(C.date)}</p><h2>Teams</h2>${teamChips()}<h2>Standings</h2>${standings()}`,
+  '': async () => `<h1>${esc(C.league)} · ${C.season}</h1><p class="muted">League date: ${esc(C.date)}</p><h2>Teams</h2>${teamChips()}${standings()}`,
   teams: async () => `<h1>Teams</h1>${teamChips()}`,
   standings: async () => `<h1>${C.season} Standings</h1>${standings()}`,
   team: async id => {
@@ -64,7 +93,10 @@ const pages = {
     return `<div class="banner" style="background:${esc(t[4])};color:${ink(t[4])}"><h1>${esc(t[0])}</h1></div>` + order.map(k =>
       `<h2>${C.teams[k] ? esc(teamName(k)) : 'Unassigned'}</h2>` + table([['Player', 1], ['Pos'], ['Age'], ['B'], ['T']],
         levels[k].sort((a, b) => a[2] - b[2] || a[1].localeCompare(b[1])).map(p =>
-          [[pl(p[0], p[1]), p[1]], [POS[p[2]], p[2]], p[3], (BATS[p[4]] || '')[0] || '', (THROWS[p[5]] || '')[0] || '']))).join('');
+          [[pl(p[0], p[1]), p[1]], [POS[p[2]], p[2]], p[3], (BATS[p[4]] || '')[0] || '', (THROWS[p[5]] || '')[0] || '']))).join('') +
+      '<h2>Franchise history</h2>' + table([['Year'], ['Team', 1], ['W'], ['L'], ['Pct'], ['GB'], ['Finish'], ['Postseason', 1]],
+        ((await load('franchises'))[id] || []).slice().reverse().map(([y, n, w, l, gb, pos, made, won]) =>
+          [[`<a href="#/seasons/${y}">${y}</a>`, y], esc(n), w, l, pct(w, l), [gb || '—', gb], pos || '—', post(made, won)]));
   },
   player: async id => {
     const p = (await load('p' + (id % C.shards)))[id];
@@ -75,10 +107,11 @@ const pages = {
       p.ret ? '<b>Retired</b>' : `<b>Age:</b> ${p.age} · <b>Team:</b> ${p.team ? teamLink(p.team) : 'Free agent'}${p.org && p.team !== p.org ? ` (${teamLink(p.org)} organization)` : ''}`,
       p.draft ? `<b>Drafted:</b> ${p.draft[0]}, round ${p.draft[1]}, pick ${p.draft[2]} overall by ${teamLink(p.draft[3])}` : ''];
     const rows = p.f.map(([y, t, pos, g, gs, outs, tc, po, a, e, dp, pb, sba, rto]) =>
-      [y, [teamLink(t, true), teamName(t)], [POS[pos], pos], g, gs, [inn(outs), outs], tc, po, a, e, dp,
+      [y, teamThen(t, y), [POS[pos], pos], g, gs, [inn(outs), outs], tc, po, a, e, dp,
        tc ? ((po + a) / tc).toFixed(3).replace(/^0/, '') : '—', pos === 2 ? pb : '—', pos === 2 ? sba : '—', pos === 2 ? rto : '—']);
     return `<h1>${esc(p.n)}${p.hof ? ' ★' : ''}</h1>${p.nick ? `<p class="muted">“${esc(p.nick)}”</p>` : ''}${p.hof ? '<p><b>Hall of Fame</b></p>' : ''}${
-      facts.filter(Boolean).map(x => `<div>${x}</div>`).join('')}<h2>Fielding</h2>${rows.length ? table(
+      facts.filter(Boolean).map(x => `<div>${x}</div>`).join('')}${
+      honors(p.a).length ? '<h2>Awards and honors</h2>' + table([['Award', 1], ['Times'], ['Years', 1]], honors(p.a)).replace('<table class="sortable">', '<table class="sortable wrap">') : ''}<h2>Fielding</h2>${rows.length ? table(
       [['Year'], ['Tm', 1], ['Pos', 1], ['G'], ['GS'], ['Inn'], ['TC'], ['PO'], ['A'], ['E'], ['DP'], ['Fld%'], ['PB'], ['SB'], ['CS']], rows)
       : '<p class="muted">No major-league appearances yet.</p>'}`;
   },
@@ -95,6 +128,36 @@ const pages = {
     return `<h1>Search results</h1><p class="muted">${hits.length} players${hits.length > 300 ? ', showing the first 300' : ''}</p>${playerList(hits.slice(0, 300))}`;
   },
   hof: async () => `<h1>Hall of Fame</h1>${playerList((await load('index')).filter(p => p[5] && p[3]))}`,
+  seasons: async year => {
+    const all = await load('seasons'), years = Object.keys(all).sort((a, b) => b - a);
+    const y = all[year] ? year : years[0], groups = all[y], keys = Object.keys(groups).sort();
+    const champ = Object.values(groups).flat().find(r => r[7]);
+    const leagues = {};
+    keys.forEach(k => {
+      const [sl, d] = k.split('-').map(Number);
+      const n = keys.filter(x => x.startsWith(sl + '-')).length;
+      const div = n === 2 ? ['East', 'West'] : n === 3 ? ['East', 'Central', 'West'] : n === 4 ? ['East', 'North', 'South', 'West'] : [''];
+      const name = y < 1901 ? 'League standings' : ['American League', 'National League'][sl];
+      (leagues[name] = leagues[name] || []).push(`<section>${div[d] ? `<h3>${div[d]}</h3>` : ''}${table([['Team', 1], ['W'], ['L'], ['Pct'], ['GB'], ['', 1]],
+        groups[k].map(([id, full, w, l, gb, pos, made, won]) =>
+          [[C.orgs.includes(id) ? `<a href="#/team/${id}">${esc(full)}</a>` : esc(full), full], w, l, pct(w, l), [gb || '—', gb], post(made, won)]))}</section>`);
+    });
+    return `<h1>${y} Season</h1>${yearPicker('seasons', years, y)}${champ ? `<p><b>Champions:</b> ${esc(champ[1])}</p>` : ''}<p><a href="#/awards/${y}">${y} awards</a></p>${byLeague(leagues)}`;
+  },
+  awards: async year => {
+    const all = await load('awards'), years = Object.keys(all).sort((a, b) => b - a);
+    const y = all[year] ? year : years[0];
+    const rows = list => list.map(([id, sl, pos, pid, n, t]) => {
+      const lg = id === 15 && pos === 0 ? '' : ['AL', 'NL'][sl] || '';
+      return [[esc(awardName(id, pos)), awardName(id, pos)], lg, [pl(pid, n), n], id === 7 || id === 11 ? POS[pos] || '' : '', teamThen(t, y)];
+    });
+    const cols = [['Award', 1], ['Lg', 1], ['Player', 1], ['Pos', 1], ['Team', 1]];
+    const block = (title, ids) => {
+      const list = all[y].filter(r => ids.includes(r[0])).sort((a, b) => ids.indexOf(a[0]) - ids.indexOf(b[0]));
+      return list.length ? `<h2>${title}</h2>${table(cols, rows(list))}` : '';
+    };
+    return `<h1>${y} Awards</h1>${yearPicker('awards', years, y)}${block('Major awards', [5, 4, 6, 13, 15])}${block('Gold Glove', [7])}${block('Silver Slugger', [11])}${block('All-Stars', [9])}`;
+  },
   drafts: async year => {
     const d = await load('drafts'), years = Object.keys(d).sort((a, b) => b - a);
     const y = d[year] ? year : years[0];

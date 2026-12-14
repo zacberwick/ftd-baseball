@@ -17,9 +17,11 @@ th,td{padding:4px 9px;border-bottom:1px solid #e4e0d6;text-align:right;white-spa
 th{background:#e9e5da;cursor:pointer}
 th.l,td.l{text-align:left}
 tbody tr:nth-child(even){background:#faf9f6}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(430px,100%),1fr));gap:16px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{padding:8px 12px;border-radius:4px;font-weight:600}
 .banner{padding:14px 16px;border-radius:6px}
 .banner h1{margin:0}
 .muted{color:#6b6f78}
+.wrap td:last-child{white-space:normal}
+.leagues{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(430px,100%),1fr));gap:0 24px;align-items:start}
